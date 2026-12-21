@@ -38,3 +38,13 @@ unique lines = 2
     EXPECT_EQ(output, expected);
 }
 
+TEST_F(MemoryStreamViewerTest, Summary)
+{
+    auto [output, status] = run_command("--summary", fixture("test.ms"));
+    EXPECT_EQ(status, 0);
+    EXPECT_NE(output.find("Memory stream is version 1"), std::string::npos);
+    EXPECT_NE(output.find("total access count = 2"), std::string::npos);
+    EXPECT_NE(output.find("unique lines = 2"), std::string::npos);
+    EXPECT_EQ(output.find("physical address:"), std::string::npos);
+    EXPECT_EQ(output.find("CONTROL:"), std::string::npos);
+}
