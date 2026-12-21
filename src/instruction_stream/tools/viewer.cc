@@ -36,6 +36,7 @@ static void usage(char const* prog)
 {
     constexpr const char* usage = R"("Usage {} [options] instruction-stream.is.xz
 
+    -s, --summary          suppress per-event output and print only stream counters
     -w, --exclude-warmup   do not output warmup instructions; only emit "measurement"
     -m, --skip-memory      do not output initial memory records before the first instruction
     -h, --help             this help message
@@ -47,6 +48,7 @@ static void usage(char const* prog)
 
 int main(int argc, char** argv)
 {
+    bool summary_only = false;
     bool include_warmup_instrs = true;
     bool skip_memory = false;
 
@@ -57,6 +59,8 @@ int main(int argc, char** argv)
         cmdline.pop_front();
         if (arg == "-h" || arg == "--help") {
             usage(argv[0]);
+        } else if (arg == "-s" || arg == "--summary") {
+            summary_only = true;
         } else if (arg == "-w" || arg == "--exclude-warmup") {
             include_warmup_instrs = false;
         } else if (arg == "-m" || arg == "--skip-memory") {
@@ -77,37 +81,41 @@ int main(int argc, char** argv)
     InstructionStreamReader reader(instruction_stream_fn.value());
     Event event;
 
-    perf_streams::disasm::init();
+    if (summary_only) {
+        fmt::print("stream version = {}\n", reader.version());
+    } else {
+        perf_streams::disasm::init();
 
-    fmt::print("Instruction stream is version {} with the following feature support:\n", reader.version());
-    struct str_feature_t
-    {
-        const char* str;
-        bool present;
-    };
+        fmt::print("Instruction stream is version {} with the following feature support:\n", reader.version());
+        struct str_feature_t
+        {
+            const char* str;
+            bool present;
+        };
 
-    str_feature_t str_feature[] = {
-        {"Memory translation collateral", reader.features().memory_translation()},
-        {"Divide/SQRT source registers", reader.features().divide_sqrt_registers()},
-        {"Cache maintenance source registers", reader.features().cache_maintenance_registers()},
-        {"SW prefetch source registers", reader.features().prefetch_registers()},
-        {"All destination registers", reader.features().all_destination_registers()},
-        {"Memory values", reader.features().memory_values()},
-        {"SVE predicated memops", reader.features().sve_predicated_memops()},
-        {"SVE predicate registers", reader.features().sve_predicate_registers()},
-        {"Memop size", reader.features().memop_size()},
-        {"NZCV flags on instructions", reader.features().nzcv_flags_on_instructions()},
-        {nullptr, false}};
-    for (str_feature_t* p = str_feature; p->str; ++p) {
-        fmt::print("  {:35s}: {}\n", p->str, p->present);
+        str_feature_t str_feature[] = {
+            {"Memory translation collateral", reader.features().memory_translation()},
+            {"Divide/SQRT source registers", reader.features().divide_sqrt_registers()},
+            {"Cache maintenance source registers", reader.features().cache_maintenance_registers()},
+            {"SW prefetch source registers", reader.features().prefetch_registers()},
+            {"All destination registers", reader.features().all_destination_registers()},
+            {"Memory values", reader.features().memory_values()},
+            {"SVE predicated memops", reader.features().sve_predicated_memops()},
+            {"SVE predicate registers", reader.features().sve_predicate_registers()},
+            {"Memop size", reader.features().memop_size()},
+            {"NZCV flags on instructions", reader.features().nzcv_flags_on_instructions()},
+            {nullptr, false}};
+        for (str_feature_t* p = str_feature; p->str; ++p) {
+            fmt::print("  {:35s}: {}\n", p->str, p->present);
+        }
+        fmt::print("\n");
     }
-    fmt::print("\n");
 
     long event_count = 0, instruction_count = 0, memop_count = 0, memory_count = 0, sysreg_count = 0, context_count = 0,
          control_count = 0;
 
     bool measurement_started = (reader.version() < 2) || include_warmup_instrs;
-    if (!measurement_started)
+    if (!measurement_started && !summary_only)
         std::cout << "Ignoring instructions before START_MEASUREMENT event" << '\n';
 
     while (reader.read(event)) {
@@ -115,7 +123,7 @@ int main(int argc, char** argv)
         if (event.has_instruction()) {
             instruction_count++;
             const auto& instruction = event.instruction();
-            if (measurement_started) {
+            if (measurement_started && !summary_only) {
                 std::cout << "Instruction: inum: " << std::dec << instruction_count << " "
                           << "pc: 0x" << std::hex << instruction.program_counter().virtual_address() << " "
                           << "op: 0x" << instruction.opcode() << " "
@@ -207,7 +215,7 @@ int main(int argc, char** argv)
             }
             memop_count += instruction.memop_size();
         } else if (event.has_memory()) {
-            if (instruction_count > 0 || !skip_memory) {
+            if (!summary_only && (instruction_count > 0 || !skip_memory)) {
                 const auto& memory = event.memory();
                 std::cout << "Memory: "
                           << "virtual address: 0x" << std::hex << memory.address().virtual_address() << " "
@@ -247,26 +255,31 @@ int main(int argc, char** argv)
             memory_count++;
         } else if (event.has_sysreg()) {
             const auto& sysreg = event.sysreg();
-            std::cout << "SysReg: "
-                      << "op0: " << sysreg.op0() << " "
-                      << "op1: " << sysreg.op1() << " "
-                      << "crn: " << sysreg.crn() << " "
-                      << "crm: " << sysreg.crm() << " "
-                      << "op2: " << sysreg.op2() << " "
-                      << "value: 0x" << std::hex << sysreg.value() << '\n';
+            if (!summary_only) {
+                std::cout << "SysReg: "
+                          << "op0: " << sysreg.op0() << " "
+                          << "op1: " << sysreg.op1() << " "
+                          << "crn: " << sysreg.crn() << " "
+                          << "crm: " << sysreg.crm() << " "
+                          << "op2: " << sysreg.op2() << " "
+                          << "value: 0x" << std::hex << sysreg.value() << '\n';
+            }
             sysreg_count++;
         } else if (event.has_context()) {
             const auto& context = event.context();
-            std::cout << "Context: "
-                      << "type: " << Context::Type_Name(context.type()) << " "
-                      << "value: " << context.value() << '\n';
+            if (!summary_only) {
+                std::cout << "Context: "
+                          << "type: " << Context::Type_Name(context.type()) << " "
+                          << "value: " << context.value() << '\n';
+            }
             context_count++;
         } else if (event.has_control()) {
             const auto& control = event.control();
-            std::cout << "Control: " << "type: " << Control::Type_Name(control.type()) << '\n';
+            if (!summary_only)
+                std::cout << "Control: " << "type: " << Control::Type_Name(control.type()) << '\n';
             control_count++;
             if (control.type() == Control::START_MEASUREMENT) {
-                if (!include_warmup_instrs)
+                if (!include_warmup_instrs && !summary_only)
                     std::cout << "Omitted " << std::dec << instruction_count
                               << " instructions before measurement began." << '\n';
                 measurement_started = true;

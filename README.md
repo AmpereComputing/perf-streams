@@ -19,6 +19,16 @@ of tools and interfaces:
 
     make test
 
+## Summarizing streams
+
+The stream viewers normally print every record, which can be a lot of output
+for a long trace. Use `--summary` (or `-s`) when you only need the aggregate
+counters:
+
+    is_viewer --summary file.is.xz
+    ms_viewer --summary file.ms.xz
+    bs_viewer --summary file.bs.xz
+
 To get coverage, you can run:
 
     make test-coverage

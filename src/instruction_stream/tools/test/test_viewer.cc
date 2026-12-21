@@ -42,3 +42,21 @@ total event count = 4
     EXPECT_EQ(status, 0);
     EXPECT_EQ(output, expected);
 }
+
+TEST_F(InstructionStreamViewerTest, Summary)
+{
+    auto [output, status] = run_command("--summary", fixture("test.is"));
+    const auto* expected = R"(stream version = 6
+instruction count = 2
+memop count = 1
+memory count = 0
+sysreg count = 0
+context count = 0
+control count = 2
+total event count = 4
+)";
+    EXPECT_EQ(status, 0);
+    EXPECT_EQ(output, expected);
+    EXPECT_EQ(output.find("Instruction:"), std::string::npos);
+    EXPECT_EQ(output.find("Control:"), std::string::npos);
+}

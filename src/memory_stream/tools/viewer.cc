@@ -9,6 +9,7 @@
 #include <fmt/format.h>
 #include <iostream>
 #include <set>
+#include <string>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -18,6 +19,7 @@ using namespace perf_streams::memory_stream;
 
 static long data_count{0}, inst_count{0}, access_count{0}, bytes_count{0}, read_count{0}, bytes_read_count{0},
     write_count{0}, bytes_write_count{0}, readunique_count{0}, bytes_readunique_count{0};
+static bool summary_only{false};
 
 std::set<uint64_t> unique_lines;
 
@@ -30,44 +32,53 @@ void access_process(Access& access)
     switch (access.source()) {
     case Access_Source_DATA:
         data_count++;
-        std::cout << "DATA ";
+        if (!summary_only)
+            std::cout << "DATA ";
         break;
     case Access_Source_INSTRUCTION:
         inst_count++;
-        std::cout << "CODE ";
+        if (!summary_only)
+            std::cout << "CODE ";
         break;
     default:
-        std::cout << "OTHR ";
+        if (!summary_only)
+            std::cout << "OTHR ";
         break;
     }
 
     switch (access.type()) {
     case Access_Type_READ:
-        std::cout << "READ      : ";
+        if (!summary_only)
+            std::cout << "READ      : ";
         read_count++;
         bytes_read_count += access.size();
         break;
     case Access_Type_WRITE:
-        std::cout << "WRITE     : ";
+        if (!summary_only)
+            std::cout << "WRITE     : ";
         write_count++;
         bytes_write_count += access.size();
         break;
     case Access_Type_READUNIQUE:
-        std::cout << "READUNIQUE: ";
+        if (!summary_only)
+            std::cout << "READUNIQUE: ";
         readunique_count++;
         bytes_readunique_count += access.size();
         break;
     default:
-        std::cout << "UNKNOWN  : ";
+        if (!summary_only)
+            std::cout << "UNKNOWN  : ";
         break;
     }
 
-    std::cout << "physical address: 0x" << std::hex << access.physical_address() << " ";
-    std::cout << "virtual address: 0x" << std::hex << access.virtual_address() << " ";
-    std::cout << "size: " << std::dec << access.size() << " ";
-    std::cout << "offset: " << std::dec << access.offset() << " ";
-    std::cout << "originator id: " << std::dec << access.originator_id() << " ";
-    std::cout << "program counter: 0x" << std::hex << access.program_counter() << " " << '\n';
+    if (!summary_only) {
+        std::cout << "physical address: 0x" << std::hex << access.physical_address() << " ";
+        std::cout << "virtual address: 0x" << std::hex << access.virtual_address() << " ";
+        std::cout << "size: " << std::dec << access.size() << " ";
+        std::cout << "offset: " << std::dec << access.offset() << " ";
+        std::cout << "originator id: " << std::dec << access.originator_id() << " ";
+        std::cout << "program counter: 0x" << std::hex << access.program_counter() << " " << '\n';
+    }
 
     unique_lines.insert(access.physical_address());
 
@@ -78,11 +89,24 @@ void access_process(Access& access)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::cout << "memory_stream_viewer [memory stream]" << '\n';
+        std::cout << "memory_stream_viewer [--summary] [memory stream]" << '\n';
         exit(EXIT_FAILURE);
     }
 
-    MemoryStreamReader reader(argv[1]);
+    const char* stream_path = argv[1];
+    if (std::string(argv[1]) == "-s" || std::string(argv[1]) == "--summary") {
+        if (argc < 3) {
+            std::cout << "memory_stream_viewer [--summary] [memory stream]" << '\n';
+            exit(EXIT_FAILURE);
+        }
+        summary_only = true;
+        stream_path = argv[2];
+    } else if (argc != 2) {
+        std::cout << "memory_stream_viewer [--summary] [memory stream]" << '\n';
+        exit(EXIT_FAILURE);
+    }
+
+    MemoryStreamReader reader(stream_path);
     Access access;
     Event event;
 
@@ -109,26 +133,29 @@ int main(int argc, char** argv)
 
                 } else if (event.has_control()) {
                     const auto& control = event.control();
-                    std::cout << "CONTROL: ";
+                    if (!summary_only)
+                        std::cout << "CONTROL: ";
 
-                    switch (control.type()) {
-                    case Control_Type_START_MEMORY:
-                        std::cout << "START_MEMORY";
-                        break;
-                    case Control_Type_END_MEMORY:
-                        std::cout << "END_MEMORY";
-                        break;
-                    case Control_Type_START_CACHE_FLUSH:
-                        std::cout << "START_CACHE_FLUSH";
-                        break;
-                    case Control_Type_END_CACHE_FLUSH:
-                        std::cout << "END_CACHE_FLUSH";
-                        break;
-                    default:
-                        std::cout << "UNKNOWN";
-                        break;
+                    if (!summary_only) {
+                        switch (control.type()) {
+                        case Control_Type_START_MEMORY:
+                            std::cout << "START_MEMORY";
+                            break;
+                        case Control_Type_END_MEMORY:
+                            std::cout << "END_MEMORY";
+                            break;
+                        case Control_Type_START_CACHE_FLUSH:
+                            std::cout << "START_CACHE_FLUSH";
+                            break;
+                        case Control_Type_END_CACHE_FLUSH:
+                            std::cout << "END_CACHE_FLUSH";
+                            break;
+                        default:
+                            std::cout << "UNKNOWN";
+                            break;
+                        }
+                        std::cout << '\n';
                     }
-                    std::cout << '\n';
                 }
 
                 event.Clear();

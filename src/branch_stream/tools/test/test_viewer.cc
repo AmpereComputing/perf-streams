@@ -36,3 +36,25 @@ total context events = 2
     EXPECT_EQ(status, 0);
     EXPECT_EQ(output, expected);
 }
+
+TEST_F(EventStreamViewerTest, Summary)
+{
+    auto [output, status] = run_command("--summary", fixture("test.bs"));
+    const auto* expected = R"(
+total branches = 3
+taken branches = 2
+conditional direct branches = 1
+unconditional direct branches = 0
+unconditional indirect branches = 1
+call direct branches = 0
+call indirect branches = 0
+return branches = 1
+total sysregs = 1
+total context events = 2
+)";
+    EXPECT_EQ(status, 0);
+    EXPECT_EQ(output, expected);
+    EXPECT_EQ(output.find("Branch:"), std::string::npos);
+    EXPECT_EQ(output.find("SysReg:"), std::string::npos);
+    EXPECT_EQ(output.find("Context:"), std::string::npos);
+}
